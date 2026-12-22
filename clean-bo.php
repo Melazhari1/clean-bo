@@ -6,6 +6,8 @@
  * Version: 1.0.0
  * Author: Melazhari
  * License: GPL v2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain: clean-bo
  */
 
 if (!defined('ABSPATH')) {
@@ -21,19 +23,19 @@ class Clean_BO {
         add_action('admin_menu', array($this, 'init_save_settings'), 999);
         add_action('admin_init', array($this, 'register_settings'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_styles'));
-        add_action('admin_head', array($this, 'hide_menu_items_css'));
+        add_action('admin_enqueue_scripts', array($this, 'hide_menu_items_css'));
     }
 
     public function init_save_settings() {
         if (isset($_POST['clean_bo_save'])) {
             if (!current_user_can('manage_options')) {
-                wp_die(__('You do not have sufficient permissions to access this page.'));
+                wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'clean-bo'));
             }
             
             check_admin_referer('clean_bo_settings');
             
             // Get all visible (checked) menus
-            $visible_menus = isset($_POST['visible_menus']) ? array_map('sanitize_text_field', $_POST['visible_menus']) : array();
+            $visible_menus = isset($_POST['visible_menus']) ? array_map('sanitize_text_field', wp_unslash($_POST['visible_menus'])) : array();
             
             // Get all available menu slugs
             $all_menu_items = $this->get_all_menu_items();
@@ -44,7 +46,7 @@ class Clean_BO {
             update_option($this->option_name, array_values($hidden_menus));
             
             // Redirect to avoid resubmission and ensure options are fresh
-            wp_redirect(admin_url('admin.php?page=clean-bo-settings&settings-updated=true'));
+            wp_safe_redirect(admin_url('admin.php?page=clean-bo-settings&settings-updated=true'));
             exit;
         }
     }
@@ -62,7 +64,15 @@ class Clean_BO {
     }
     
     public function register_settings() {
-        register_setting('clean_bo_settings', $this->option_name);
+        register_setting('clean_bo_settings', $this->option_name, array(
+            'type' => 'array',
+            'sanitize_callback' => array($this, 'sanitize_hidden_menus'),
+            'default' => array(),
+        ));
+    }
+
+    public function sanitize_hidden_menus($hidden_menus) {
+        return is_array($hidden_menus) ? array_values(array_map('sanitize_text_field', $hidden_menus)) : array();
     }
     
     public function enqueue_styles($hook) {
@@ -132,7 +142,7 @@ class Clean_BO {
             foreach ($menu as $item) {
                 if (!empty($item[0]) && $item[0] !== '') {
                     $menu_items[] = array(
-                        'name' => strip_tags($item[0]),
+                        'name' => wp_strip_all_tags($item[0]),
                         'slug' => $item[2],
                         'icon' => $item[6]
                     );
@@ -153,19 +163,20 @@ class Clean_BO {
         if (empty($hidden_menus)) {
             return;
         }
-        echo '<style type="text/css">';
+
+        $css = '';
         foreach ($hidden_menus as $menu_slug) {
             // Never hide the Clean BO settings page itself
             if ($menu_slug !== 'clean-bo-settings') {
-                // Escape the slug for use in CSS selector
-                $escaped_slug = esc_attr($menu_slug);
+                // Escape the slug for use in a CSS string
+                $escaped_slug = str_replace(array('\\', '"', '<'), array('\\\\', '\\"', '\\3c '), $menu_slug);
                 
                 // Hide the parent li element using :has() selector
-                echo '#adminmenu > li:has(> a[href="' . $escaped_slug . '"]) { display: none !important; }' . "\n";
-                echo '#adminmenu > li:has(> a[href="admin.php?page=' . $escaped_slug . '"]) { display: none !important; }' . "\n";
+                $css .= '#adminmenu > li:has(> a[href="' . $escaped_slug . '"]) { display: none !important; }' . "\n";
+                $css .= '#adminmenu > li:has(> a[href="admin.php?page=' . $escaped_slug . '"]) { display: none !important; }' . "\n";
             }
         }
-        echo '</style>';
+        wp_add_inline_style('wp-admin', $css);
     }
     
     public function render_settings_page() {
@@ -173,6 +184,8 @@ class Clean_BO {
             return;
         }
         
+        // Only shows a message after the redirect: nothing is saved here.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         if (isset($_GET['settings-updated']) && $_GET['settings-updated'] === 'true') {
             echo '<div class="notice notice-success is-dismissible"><p>Settings saved successfully!</p></div>';
         }
