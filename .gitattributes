@@ -1,0 +1,6 @@
+* text=auto eol=lf
+# Left out of the plugin zip (git archive).
+/.wordpress-org export-ignore
+/.gitattributes export-ignore
+/README.md export-ignore
+*.png binary
